@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>School DB — Web Interface (Client-side Simulation)</title>
+  <style>
+    :root{--bg:#f6f9fc;--card:#ffffff;--muted:#6b7280;--accent:#0b76ef}
+    *{box-sizing:border-box;font-family:Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial}
+    body{margin:0;background:var(--bg);color:#0f172a}
+    header{background:linear-gradient(90deg,#0b76ef 0%,#3aa0ff 100%);color:#fff;padding:18px 24px}
+    .wrap{display:flex;gap:18px;padding:18px}
+    nav{width:260px}
+    .card{background:var(--card);border-radius:10px;padding:16px;box-shadow:0 6px 20px rgba(12,30,63,0.06)}
+    h1{margin:0;font-size:18px}
+    ul{list-style:none;padding:0;margin:12px 0}
+    li{padding:8px;border-radius:8px;cursor:pointer}
+    li:hover{background:#eef6ff}
+    li.active{background:linear-gradient(90deg,#eef9ff,#eef6ff);border-left:4px solid var(--accent)}
+    main{flex:1}
+    .toolbar{display:flex;gap:8px;align-items:center;margin-bottom:12px}
+    button{background:var(--accent);color:#fff;border:0;padding:8px 12px;border-radius:8px;cursor:pointer}
+    button.ghost{background:transparent;color:var(--accent);border:1px solid #dbeafe}
+    table{width:100%;border-collapse:collapse}
+    th,td{padding:8px;border-bottom:1px solid #eef2f7;text-align:left;font-size:13px}
+    .muted{color:var(--muted);font-size:13px}
+    .grid{display:grid;grid-template-columns:1fr 360px;gap:18px}
+    .form-row{display:flex;gap:8px;margin-bottom:8px}
+    input,select{padding:8px;border-radius:6px;border:1px solid #e6eef8;width:100%}
+    textarea{width:100%;min-height:120px;padding:8px;border-radius:6px;border:1px solid #e6eef8}
+    .small{font-size:12px;color:var(--muted)}
+    footer{padding:12px;text-align:center;color:var(--muted);font-size:13px}
+    .sqlbox{font-family:monospace;font-size:13px;background:#0b1220;color:#e6f0ff;padding:12px;border-radius:6px;overflow:auto}
+  </style>
+</head>
+<body>
+  <header class="card">
+    <h1>School DB — Web Interface (Client-side Simulation)</h1>
+    <div class="small">This single-file HTML simulates your SQL schema and common operations using in-browser data. No server required.</div>
+  </header>
+
+  <div class="wrap">
+    <nav>
+      <div class="card">
+        <strong>Tables</strong>
+        <ul id="tableList"></ul>
+        <hr style="margin:12px 0;border:none;border-top:1px solid #eef2f7">
+        <strong>Sample Actions</strong>
+        <ul>
+          <li onclick="runSample('students_gt_5')">Students with ID &gt; 5</li>
+          <li onclick="runSample('students_like_A%')">Students where FirstName LIKE '%A'</li>
+          <li onclick="runSample('teachers_avg_salary_gt_50000')">Teachers with avg salary &gt; 50000 (group by FirstName)</li>
+          <li onclick="runSample('min_hiredate')">Teacher with earliest HireDate</li>
+          <li onclick="runSample('join_courses_classrooms')">Right join Courses ↔ Classrooms</li>
+        </ul>
+      </div>
+
+      <div class="card" style="margin-top:12px">
+        <strong>Quick SQL</strong>
+        <div class="sqlbox" id="sqlPreview">-- Click a table to see generated SQL or run actions.</div>
+      </div>
+    </nav>
+
+    <main>
+      <div class="card grid">
+        <div>
+          <div class="toolbar">
+            <div class="muted">Selected table: <span id="selectedTable">Students</span></div>
+            <div style="flex:1"></div>
+            <button onclick="addRowForm()">Add Row</button>
+            <button class="ghost" onclick="toggleDropLastName()">Toggle LastName Column</button>
+          </div>
+
+          <div id="tableContainer" class="card" style="padding:0;overflow:auto;max-height:560px"></div>
+        </div>
+
+        <aside>
+          <div class="card">
+            <strong>Row editor</strong>
+            <div id="formArea" style="margin-top:8px">Select a row to edit or click Add Row.</div>
+            <hr style="margin:12px 0;border:none;border-top:1px solid #eef2f7">
+            <strong>Console</strong>
+            <div id="console" class="small muted" style="min-height:120px">Actions & messages appear here.</div>
+          </div>
+
+          <div class="card" style="margin-top:12px">
+            <strong>Export</strong>
+            <div class="small">You can copy the simulated SQL INSERTs below:</div>
+            <pre id="exportSQL" class="sqlbox" style="height:160px">-- Exported SQL will appear here</pre>
+            <button onclick="exportSQL()">Generate INSERTs</button>
+          </div>
+        </aside>
+      </div>
+
+      <footer class="muted">Tip: This is a front-end mockup that demonstrates your schema and many of the SQL operations. For a real web app you'd wire these operations to a backend (Node/Express, Python/Flask, PHP) and a database (SQL Server, MySQL, Postgres).</footer>
+    </main>
+  </div>
+
+  <script>
+    // -- In-memory tables based on your SQL
+    let showLastName = true;
+    const db = {
+      Students: [
+        {StudentID:1,FirstName:'Aarav',LastName:'Sharma',DateOfBirth:'2010-05-14',Gender:'M',Address:'Delhi'},
+        {StudentID:2,FirstName:'Riya',LastName:'Mehta',DateOfBirth:'2011-08-22',Gender:'F',Address:'Mumbai'},
+        {StudentID:3,FirstName:'Kabir',LastName:'Singh',DateOfBirth:'2009-12-02',Gender:'M',Address:'Chennai'},
+        {StudentID:4,FirstName:'Ananya',LastName:'Iyer',DateOfBirth:'2010-03-19',Gender:'F',Address:'Bangalore'},
+        {StudentID:5,FirstName:'Vihaan',LastName:'Raj',DateOfBirth:'2011-06-05',Gender:'M',Address:'Hyderabad'},
+        {StudentID:6,FirstName:'Zoya',LastName:'Khan',DateOfBirth:'2009-09-10',Gender:'F',Address:'Kolkata'},
+        {StudentID:7,FirstName:'Aditya',LastName:'Verma',DateOfBirth:'2010-11-27',Gender:'M',Address:'Pune'},
+        {StudentID:8,FirstName:'Sanya',LastName:'Kapoor',DateOfBirth:'2011-01-15',Gender:'F',Address:'Ahmedabad'},
+        {StudentID:9,FirstName:'Dev',LastName:'Mishra',DateOfBirth:'2009-07-30',Gender:'M',Address:'Jaipur'},
+        {StudentID:10,FirstName:'Tara',LastName:'Gupta',DateOfBirth:'2010-04-25',Gender:'F',Address:'Lucknow'},
+      ],
+      Teachers: [
+        {TeacherID:1,FirstName:'Neha',LastName:'Kapoor',Subject:'Mathematics',HireDate:'2015-06-15',salary:12000.0},
+        {TeacherID:2,FirstName:'Amit',LastName:'Mehta',Subject:'Science',HireDate:'2014-08-20',salary:40000.0},
+        {TeacherID:3,FirstName:'Priya',LastName:'Desai',Subject:'English',HireDate:'2017-03-12',salary:50000.0},
+        {TeacherID:4,FirstName:'Rahul',LastName:'Malik',Subject:'Social Studies',HireDate:'2018-11-01',salary:40000.0},
+        {TeacherID:5,FirstName:'Snehal',LastName:'Kaur',Subject:'Computer Science',HireDate:'2016-09-30',salary:70000.0},
+        {TeacherID:6,FirstName:'Suresh',LastName:'Bansal',Subject:'Hindi',HireDate:'2013-04-17',salary:100000.0},
+        {TeacherID:7,FirstName:'Kiran',LastName:'Joshi',Subject:'Physics',HireDate:'2020-01-10',salary:75000.0},
+        {TeacherID:8,FirstName:'Meera',LastName:'Iyer',Subject:'Biology',HireDate:'2019-02-05',salary:80000.0},
+        {TeacherID:9,FirstName:'Anil',LastName:'Rana',Subject:'Chemistry',HireDate:'2011-07-23',salary:45000.0},
+        {TeacherID:10,FirstName:'Archana',LastName:'Garg',Subject:'Geography',HireDate:'2012-12-18',salary:45000.0},
+      ],
+      Courses: [
+        {CourseID:101,CourseName:'Algebra',TeacherID:1,Class:'8A'},
+        {CourseID:102,CourseName:'Biology Basics',TeacherID:8,Class:'9B'},
+        {CourseID:103,CourseName:'World History',TeacherID:4,Class:'10A'},
+        {CourseID:104,CourseName:'Literature',TeacherID:3,Class:'9C'},
+        {CourseID:105,CourseName:'Computer Basics',TeacherID:5,Class:'7C'},
+        {CourseID:106,CourseName:'Chemistry I',TeacherID:9,Class:'10A'},
+        {CourseID:107,CourseName:'Environmental Science',TeacherID:2,Class:'8B'},
+        {CourseID:108,CourseName:'Grammar & Writing',TeacherID:3,Class:'7C'},
+        {CourseID:109,CourseName:'Physics I',TeacherID:7,Class:'9B'},
+        {CourseID:110,CourseName:'Geography',TeacherID:10,Class:'8A'},
+      ],
+      Enrollments: [
+        {EnrollmentID:11,StudentID:1,CourseID:101,EnrollmentDate:'2024-04-01'},
+        {EnrollmentID:12,StudentID:2,CourseID:102,EnrollmentDate:'2024-04-01'},
+        {EnrollmentID:13,StudentID:3,CourseID:105,EnrollmentDate:'2024-04-01'},
+        {EnrollmentID:14,StudentID:4,CourseID:101,EnrollmentDate:'2024-04-01'},
+        {EnrollmentID:15,StudentID:5,CourseID:109,EnrollmentDate:'2024-04-01'},
+        {EnrollmentID:16,StudentID:6,CourseID:103,EnrollmentDate:'2024-04-01'},
+        {EnrollmentID:17,StudentID:7,CourseID:105,EnrollmentDate:'2024-04-01'},
+        {EnrollmentID:18,StudentID:8,CourseID:107,EnrollmentDate:'2024-04-01'},
+        {EnrollmentID:19,StudentID:9,CourseID:106,EnrollmentDate:'2024-04-01'},
+        {EnrollmentID:20,StudentID:10,CourseID:104,EnrollmentDate:'2024-04-01'},
+      ],
+      Classrooms: [
+        {RoomID:101,RoomNumber:'A101',Capacity:30,AssignedClass:'7C'},
+        {RoomID:102,RoomNumber:'B201',Capacity:35,AssignedClass:'8A'},
+        {RoomID:103,RoomNumber:'C301',Capacity:40,AssignedClass:'9B'},
+        {RoomID:104,RoomNumber:'D401',Capacity:45,AssignedClass:'10A'},
+        {RoomID:105,RoomNumber:'E501',Capacity:100,AssignedClass:'8B'},
+        {RoomID:106,RoomNumber:'F601',Capacity:50,AssignedClass:'9C'},
+        {RoomID:107,RoomNumber:'G701',Capacity:75,AssignedClass:'10A'},
+        {RoomID:108,RoomNumber:'H801',Capacity:95,AssignedClass:'7C'},
+        {RoomID:109,RoomNumber:'I901',Capacity:60,AssignedClass:'8A'},
+        {RoomID:110,RoomNumber:'J1001',Capacity:70,AssignedClass:'9B'},
+      ]
+    };
+
+    // -- UI helpers
+    const tableListEl = document.getElementById('tableList');
+    const tableContainer = document.getElementById('tableContainer');
+    const selectedTableEl = document.getElementById('selectedTable');
+    const sqlPreview = document.getElementById('sqlPreview');
+    const consoleEl = document.getElementById('console');
+    const formArea = document.getElementById('formArea');
+    let selected = 'Students';
+
+    function renderTableList(){
+      tableListEl.innerHTML = '';
+      for(const t of Object.keys(db)){
+        const li = document.createElement('li');
+        li.textContent = t;
+        li.onclick = ()=>{selectTable(t)};
+        if(t===selected) li.classList.add('active');
+        tableListEl.appendChild(li);
+      }
+    }
+
+    function selectTable(t){selected=t;selectedTableEl.textContent=t;renderTableList();renderTable(t);generateSQLPreview(t);}
+
+    function generateSQLPreview(t){
+      const cols = Object.keys(db[t][0] || {});
+      const create = `CREATE TABLE ${t} (${cols.map(c=>c+' VARCHAR(50)').join(', ')});`;
+      sqlPreview.textContent = `-- Generated preview for ${t}\n${create}`;
+    }
+
+    function renderTable(t){
+      const data = db[t];
+      if(!data) return tableContainer.innerHTML = '<div class="muted">Table not found</div>';
+      const cols = Array.from(new Set(data.flatMap(r=>Object.keys(r))));
+      // handle LastName toggle
+      const filteredCols = cols.filter(c=> !(c==='LastName' && !showLastName));
+
+      let html = '<table><thead><tr>' + filteredCols.map(c=>`<th>${c}</th>`).join('') + '<th>Actions</th></tr></thead><tbody>';
+      for(const row of data){
+        html += '<tr>' + filteredCols.map(c=>`<td>${row[c]!==undefined?row[c]:''}</td>`).join('') + `<td><button onclick="editRow('${t}',${JSON.stringify(row).replaceAll("'","\\'")})">Edit</button> <button onclick="deleteRow('${t}','${getKeyName(t)}',${row[getKeyName(t)]})">Delete</button></td></tr>`;
+      }
+      html += '</tbody></table>';
+      tableContainer.innerHTML = html;
+    }
+
+    function getKeyName(t){
+      // simple primary key heuristics used in this schema
+      if(t==='Students') return 'StudentID';
+      if(t==='Teachers') return 'TeacherID';
+      if(t==='Courses') return 'CourseID';
+      if(t==='Enrollments') return 'EnrollmentID';
+      if(t==='Classrooms') return 'RoomID';
+      return Object.keys(db[t][0]||{})[0];
+    }
+
+    function addRowForm(){
+      const t = selected;
+      const sample = db[t][0] || {};
+      const cols = Object.keys(sample).filter(c=> !(c==='LastName' && !showLastName));
+      let html = '<form onsubmit="return submitAddRow(event,\''+t+'\')">';
+      for(const c of cols){ html += `<div class="form-row"><label style="width:110px">${c}</label><input name="${c}" required></div>` }
+      html += '<div style="text-align:right"><button type="submit">Save</button></div></form>';
+      formArea.innerHTML = html;
+    }
+
+    function submitAddRow(e,t){
+      e.preventDefault();
+      const fm = e.target;
+      const obj = {};
+      for(const el of fm.elements){ if(el.name) obj[el.name]= (isNaN(el.value) ? el.value : Number(el.value)); }
+      db[t].push(obj);
+      renderTable(t);
+      formArea.innerHTML = 'Row added.';
+      log(`Inserted into ${t}: ${JSON.stringify(obj)}`);
+      return false;
+    }
+
+    window.editRow = function(t,rowJson){
+      const row = JSON.parse(rowJson.replaceAll("\\'","'"));
+      const pk = getKeyName(t);
+      let html = `<form onsubmit="return submitEditRow(event,'${t}','${row[pk]}')">`;
+      for(const k of Object.keys(row)){
+        if(k==='LastName' && !showLastName) continue;
+        html += `<div class="form-row"><label style="width:110px">${k}</label><input name="${k}" value="${row[k]}"></div>`;
+      }
+      html += '<div style="text-align:right"><button type="submit">Update</button></div></form>';
+      formArea.innerHTML = html;
+    }
+
+    window.submitEditRow = function(e,t,pkVal){
+      e.preventDefault();
+      const fm = e.target; const obj = {};
+      for(const el of fm.elements) if(el.name) obj[el.name]= (isNaN(el.value)?el.value: Number(el.value));
+      const arr = db[t];
+      const pk = getKeyName(t);
+      const idx = arr.findIndex(r=>r[pk]==pkVal);
+      if(idx>=0){ arr[idx]=Object.assign({},arr[idx],obj); renderTable(t); formArea.innerHTML='Row updated.'; log(`Updated ${t} ${pk}=${pkVal}`); }
+      return false;
+    }
+
+    window.deleteRow = function(t,pk,pkVal){
+      const arr = db[t];
+      const idx = arr.findIndex(r=>r[pk]==pkVal);
+      if(idx>=0){ arr.splice(idx,1); renderTable(t); log(`Deleted from ${t} where ${pk}=${pkVal}`); }
+    }
+
+    function log(msg){ consoleEl.textContent = new Date().toLocaleTimeString() + ' — ' + msg + '\n' + consoleEl.textContent; }
+
+    function toggleDropLastName(){ showLastName = !showLastName; renderTable(selected); log((showLastName? 'Showing':'Hid')+' LastName column (simulated ALTER TABLE DROP COLUMN).'); }
+
+    function runSample(name){
+      let out = '';
+      if(name==='students_gt_5'){
+        const res = db.Students.filter(s=>s.StudentID>5); out = JSON.stringify(res, null, 2);
+        sqlPreview.textContent = "SELECT * FROM Students WHERE StudentID > 5;";
+      } else if(name==='students_like_A%'){
+        const res = db.Students.filter(s=>s.FirstName.toUpperCase().endsWith('A'.toUpperCase())); out = JSON.stringify(res, null, 2); sqlPreview.textContent = "SELECT * FROM Students WHERE FirstName LIKE '%A';";
+      } else if(name==='teachers_avg_salary_gt_50000'){
+        // group by FirstName and average salary (toy example)
+        const groups = {};
+        for(const t of db.Teachers){ groups[t.FirstName]=groups[t.FirstName]||{sum:0,c:0}; groups[t.FirstName].sum+=t.salary; groups[t.FirstName].c++; }
+        const res = Object.entries(groups).map(([k,v])=>({FirstName:k,avgSalary:v.sum/v.c})).filter(r=>r.avgSalary>50000);
+        out = JSON.stringify(res,null,2); sqlPreview.textContent = "SELECT FirstName, AVG(Salary) FROM Teachers GROUP BY FirstName HAVING AVG(Salary) > 50000;";
+      } else if(name==='min_hiredate'){
+        const min = db.Teachers.reduce((a,b)=> a&&a.HireDate< b.HireDate ? a: b); out = JSON.stringify(min,null,2); sqlPreview.textContent = "SELECT FirstName, LastName, HireDate FROM Teachers WHERE HireDate = (SELECT MIN(HireDate) FROM Teachers);";
+      } else if(name==='join_courses_classrooms'){
+        // RIGHT JOIN Courses c RIGHT JOIN Classrooms cl ON c.Class = cl.AssignedClass
+        const res = db.Classrooms.map(cl=>{
+          const found = db.Courses.find(c=>c.Class === cl.AssignedClass);
+          return {CourseName: found?found.CourseName:null, Class: cl.AssignedClass, RoomNumber: cl.RoomNumber, Capacity: cl.Capacity};
+        }); out = JSON.stringify(res,null,2); sqlPreview.textContent = "SELECT c.CourseName, c.Class, cl.RoomNumber, cl.Capacity FROM Courses c RIGHT JOIN Classrooms cl ON c.Class = cl.AssignedClass;";
+      }
+      formArea.innerHTML = '<pre class="small">'+out+'</pre>';
+      log('Ran sample: '+name);
+    }
+
+    function exportSQL(){
+      let txt = '';
+      for(const t of Object.keys(db)){
+        for(const r of db[t]){
+          const cols = Object.keys(r).map(c=>`[${c}]`).join(', ');
+          const vals = Object.values(r).map(v=> typeof v==='number' ? v : `'${String(v).replaceAll("'","''")}'`).join(', ');
+          txt += `INSERT INTO ${t} (${cols}) VALUES (${vals});\n`;
+        }
+        txt += '\n';
+      }
+      document.getElementById('exportSQL').textContent = txt;
+      log('Generated SQL INSERT export.');
+    }
+
+    // initial render
+    renderTableList(); selectTable('Students');
+  </script>
+</body>
+</html>
